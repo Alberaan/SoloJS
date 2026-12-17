@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cartógrafo de mazmorras</title>
+<meta name="claude:search" content="Generador de mazmorras para juegos de rol. Se lanzan d10 sobre una cuadrícula para crear salas conectadas con un rasgo propio, y se reparten encuentros, trampas y tesoros. El mapa se exporta como imagen.">
+<style>
+:root{--bg:#f3eee3;--panel:#fffaf0;--ink:#2a241c;--line:#cbbfa8;--acc:#8a3b1c;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#17140f;--panel:#221e17;--ink:#eee6d6;--line:#463e30;--acc:#e08a5c;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#17140f;--panel:#221e17;--ink:#eee6d6;--line:#463e30;--acc:#e08a5c;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 Georgia,serif}
+nav{padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+nav a{color:var(--acc);text-decoration:none}
+main{max-width:1100px;margin:auto;padding:14px}
+h1{margin:0 0 10px;font-size:1.5rem}
+.bar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:10px}
+input[type=number]{width:62px}
+input,button{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
+button{cursor:pointer;border-color:var(--acc)}
+.cols{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start}
+.map{flex:3 1 340px;min-width:0}
+canvas{width:100%;display:block;border:1px solid var(--line)}
+aside{flex:1 1 240px}
+ol,ul{padding:0;margin:0 0 14px;list-style:none}
+li{display:flex;gap:8px;align-items:center;margin-bottom:4px}
+.sw{width:26px;height:22px;flex:none;border:1px solid #555;border-radius:4px;color:#111;font-size:12px;text-align:center}
+li button{padding:0 6px;margin-left:auto}
+#tip{position:fixed;z-index:20;pointer-events:none;background:var(--panel);color:var(--ink);border:1px solid var(--acc);border-radius:6px;padding:5px 9px;max-width:230px;font-size:13px;box-shadow:0 3px 10px #0005}
+</style>
+</head>
+<body>
+<nav><a href="https://alberaan.github.io/SoloJS/index.html">← SoloJS</a></nav>
+<main>
+<h1>Cartógrafo de mazmorras</h1>
+<div class="bar">
+<label>Lado <input id="size" type="number" min="10" max="40" value="20"></label>
+<label>Salas (d10) <input id="dice" type="number" min="2" max="40" value="12"></label>
+<label>Encuentros <input id="nE" type="number" min="0" max="30" value="4"></label>
+<label>Trampas <input id="nT" type="number" min="0" max="30" value="3"></label>
+<label>Tesoros <input id="nG" type="number" min="0" max="30" value="3"></label>
+</div>
+<div class="bar">
+<button id="roll">🎲 Lanzar mazmorra</button>
+<button id="poi">Repartir lugares de interés</button>
+<label><input id="grid" type="checkbox" checked> Cuadrícula</label>
+<button id="save">Exportar PNG</button>
+</div>
+<p id="msg" role="status"></p>
+<div class="cols">
+<div class="map"><canvas id="c"></canvas></div>
+<aside>
+<h3>Leyenda</h3><ul id="legend"></ul>
+<h3>Salas</h3><ol id="rooms"></ol>
+<h3>Lugares de interés</h3><ul id="list"></ul>
+</aside>
+</div>
+</main>
+<div id="tip" role="tooltip" hidden></div>
+<script>
+const TYPES=[['Inundada','#7fb3d5'],['Olor extraño','#b9c46a'],['Extrañamente limpia','#f4f4ee'],['Cubierta de hongos','#c39bd3'],['Helada','#c8eef0'],['Ecos y susurros','#f5c99b'],['Sembrada de huesos','#d8c7a3'],['Medio derrumbada','#b59a82'],['Oscuridad antinatural','#8d8aa8'],['Altar o símbolos','#e79a93']];
+const POI={E:['⚔','Encuentro','#b03a2e'],T:['⚠','Trampa','#b9770e'],G:['★','Tesoro','#1e8449'],U:['▲','Escaleras que suben','#1f618d'],D:['▼','Escaleras que bajan','#5b2c6f']};
+const DOOR={c:'cerrada',o:'abierta',r:'rota'};
+let doors=[];
+const $=id=>document.getElementById(id);
+const rnd=n=>Math.floor(Math.random()*n);
+const num=id=>{const e=$(id),v=Math.min(+e.max,Math.max(+e.min,Math.round(+e.value)||0));e.value=v;return v};
+const coord=(x,y)=>(x<26?'':'A')+String.fromCharCode(65+x%26)+(y+1);
+let N=20,rooms=[],floor=new Map(),pois=[];
+
+function generate(){
+  N=num('size');const want=num('dice');rooms=[];floor=new Map();
+  for(let i=0;i<want;i++){
+    for(let t=0;t<300;t++){
+      const max=t<100?4:t<200?2:1;
+      const w=max===1?1:2+rnd(max-1),h=max===1?1:2+rnd(max-1);
+      const x=rnd(N-w+1),y=rnd(N-h+1);
+      if(rooms.some(r=>x<=r.x+r.w&&r.x<=x+w&&y<=r.y+r.h&&r.y<=y+h))continue;
+      rooms.push({x,y,w,h,type:rnd(10),cx:x+(w>>1),cy:y+(h>>1)});break;
+    }
+  }
+  // Árbol de expansión mínima: cada sala queda unida a las ya conectadas
+  const dist=(a,b)=>Math.abs(a.cx-b.cx)+Math.abs(a.cy-b.cy);
+  const done=rooms.slice(0,1),left=rooms.slice(1),links=[];
+  while(left.length){
+    let best;
+    for(const a of done)for(const b of left)if(!best||dist(a,b)<dist(best[0],best[1]))best=[a,b];
+    links.push(best);done.push(best[1]);left.splice(left.indexOf(best[1]),1);
+  }
+  // Un par de pasillos extra para que haya bucles
+  for(let i=0;i<rooms.length/6;i++){
+    const a=rooms[rnd(rooms.length)],b=rooms[rnd(rooms.length)];
+    if(a!==b)links.push([a,b]);
+  }
+  for(const [a,b] of links){
+    let x=a.cx,y=a.cy;const horiz=rnd(2);
+    const goX=()=>{while(x!==b.cx){x+=Math.sign(b.cx-x);floor.set(x+','+y,-1)}};
+    const goY=()=>{while(y!==b.cy){y+=Math.sign(b.cy-y);floor.set(x+','+y,-1)}};
+    if(horiz){goX();goY()}else{goY();goX()}
+  }
+  rooms.forEach((r,i)=>{for(let x=r.x;x<r.x+r.w;x++)for(let y=r.y;y<r.y+r.h;y++)floor.set(x+','+y,i)});
+  findDoors();pois=[];
+  place();
+}
+
+// Puerta donde la unión sala-pasillo mide una sola casilla
+function findDoors(){
+  doors=[];
+  rooms.forEach((r,i)=>{
+    for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+      const len=dx?r.h:r.w;let run=[];
+      for(let j=0;j<=len;j++){
+        const x=dx?(dx>0?r.x+r.w-1:r.x):r.x+j,y=dy?(dy>0?r.y+r.h-1:r.y):r.y+j;
+        if(j<len&&floor.get((x+dx)+','+(y+dy))===-1)run.push({x,y,dx,dy,room:i});
+        else{if(run.length===1)doors.push({...run[0],s:'cor'[rnd(3)]});run=[]}
+      }
+    }
+  });
+}
+
+function place(){
+  pois=pois.filter(p=>p.k==='U'||p.k==='D');
+  const used=()=>new Set(pois.map(p=>p.x+','+p.y));
+  for(const k of ['U','D']){
+    if(pois.some(p=>p.k===k))continue;
+    const taken=used(),other=pois.map(p=>floor.get(p.x+','+p.y));
+    let opts=[...floor].filter(([c,i])=>i>=0&&!taken.has(c)&&!other.includes(i));
+    if(!opts.length)opts=[...floor].filter(([c])=>!taken.has(c));
+    const [x,y]=opts[rnd(opts.length)][0].split(',').map(Number);
+    pois.push({k,x,y});
+  }
+  const taken=used(),free=[...floor.keys()].filter(c=>!taken.has(c));
+  const counts={E:num('nE'),T:num('nT'),G:num('nG')};
+  let missing=0;
+  for(const k in counts)for(let i=0;i<counts[k];i++){
+    if(!free.length){missing++;continue}
+    const [x,y]=free.splice(rnd(free.length),1)[0].split(',').map(Number);
+    pois.push({k,x,y});
+  }
+  const short=+$('dice').value-rooms.length;
+  $('msg').textContent=(short>0?`No caben ${short} salas: amplía la cuadrícula. `:'')+(missing?`Sin hueco para ${missing} lugares de interés.`:'');
+  render();
+}
+
+function draw(){
+  const S=40,M=30,c=$('c'),g=c.getContext('2d');
+  c.width=c.height=N*S+M*2;
+  g.fillStyle='#e9dfc8';g.fillRect(0,0,c.width,c.height);
+  g.fillStyle='#3b342b';g.fillRect(M,M,N*S,N*S);
+  g.textAlign='center';g.textBaseline='middle';
+  for(const [k,i] of floor){
+    const [x,y]=k.split(',').map(Number),px=M+x*S,py=M+y*S;
+    g.fillStyle=i<0?'#e6ddca':TYPES[rooms[i].type][1];g.fillRect(px,py,S,S);
+  }
+  if($('grid').checked){
+    g.strokeStyle='rgba(120,110,95,.45)';g.lineWidth=1;g.beginPath();
+    for(let i=0;i<=N;i++){const p=M+i*S;g.moveTo(p,M);g.lineTo(p,M+N*S);g.moveTo(M,p);g.lineTo(M+N*S,p)}
+    g.stroke();
+  }
+  // Muros de sala, abiertos donde entra un pasillo
+  g.strokeStyle='#16120d';g.lineWidth=4;g.beginPath();
+  for(const [k,i] of floor){
+    const [x,y]=k.split(',').map(Number),px=M+x*S,py=M+y*S;
+    for(const [dx,dy,x1,y1,x2,y2] of [[1,0,1,0,1,1],[-1,0,0,0,0,1],[0,1,0,1,1,1],[0,-1,0,0,1,0]]){
+      if(!floor.has((x+dx)+','+(y+dy))){g.moveTo(px+x1*S,py+y1*S);g.lineTo(px+x2*S,py+y2*S)}
+    }
+  }
+  g.stroke();
+  g.fillStyle='#2a241c';g.font='13px Georgia';
+  for(let i=0;i<N;i++){const p=M+i*S+S/2;g.fillText(coord(i,0).slice(0,-1),p,M/2);g.fillText(i+1,M/2,p)}
+  for(const d of doors){
+    g.save();
+    g.translate(M+(d.x+.5+d.dx/2)*S,M+(d.y+.5+d.dy/2)*S);
+    if(d.dy)g.rotate(Math.PI/2);
+    g.fillStyle='#16120d';g.fillRect(-4,-S/2,8,7);g.fillRect(-4,S/2-7,8,7);
+    g.fillStyle='#9c5a24';g.strokeStyle='#16120d';g.lineWidth=2;
+    const leaf=(x,y,w,h)=>{g.fillRect(x,y,w,h);g.strokeRect(x,y,w,h)};
+    if(d.s==='c')leaf(-4,-13,8,26);
+    else if(d.s==='o')leaf(0,-15,22,7);
+    else{
+      g.beginPath();g.moveTo(-4,-13);g.lineTo(4,-13);g.lineTo(-2,-3);g.lineTo(-4,-6);g.closePath();g.fill();g.stroke();
+      g.rotate(.7);leaf(3,4,6,11);
+    }
+    g.restore();
+  }
+  g.fillStyle='#2a241c';
+  g.font='bold 15px Georgia';
+  rooms.forEach((r,i)=>g.fillText(i+1,M+r.x*S+11,M+r.y*S+12));
+  for(const p of pois){
+    const x=M+p.x*S+S/2,y=M+p.y*S+S/2;
+    g.beginPath();g.arc(x,y,13,0,7);g.fillStyle=POI[p.k][2];g.fill();
+    g.fillStyle='#fff';g.font='17px sans-serif';g.fillText(POI[p.k][0]+'\uFE0E',x,y+1);
+  }
+}
+
+function item(parent,color,mark,text){
+  const li=document.createElement('li'),s=document.createElement('span');
+  s.className='sw';s.style.background=color;s.textContent=mark;
+  li.append(s,text);$(parent).append(li);return li;
+}
+function render(){
+  draw();
+  ['legend','rooms','list'].forEach(id=>$(id).textContent='');
+  TYPES.forEach((t,i)=>item('legend',t[1],i+1,t[0]));
+  for(const k in POI)item('legend',POI[k][2],POI[k][0],POI[k][1]);
+  item('legend','#9c5a24','▮','Puerta (tócala para cambiar su estado)');
+  rooms.forEach((r,i)=>{
+    const li=item('rooms',TYPES[r.type][1],i+1,`${TYPES[r.type][0]} (${coord(r.x,r.y)})`);
+    const b=document.createElement('button');b.textContent='🎲';b.title='Relanzar el rasgo de esta sala';
+    b.onclick=()=>{r.type=(r.type+1+rnd(9))%10;render()};li.append(b);
+  });
+  doors.forEach(d=>item('list','#9c5a24','▮',`Puerta ${DOOR[d.s]} en ${coord(d.x,d.y)}: sala ${d.room+1}`));
+  pois.forEach(p=>{
+    const i=floor.get(p.x+','+p.y);
+    item('list',POI[p.k][2],POI[p.k][0],`${POI[p.k][1]} en ${coord(p.x,p.y)}: ${i<0?'pasillo':'sala '+(i+1)}`);
+  });
+}
+$('roll').onclick=$('size').onchange=$('dice').onchange=generate;
+$('poi').onclick=$('nE').onchange=$('nT').onchange=$('nG').onchange=place;
+$('grid').onchange=draw;
+
+// Arrastrar iconos y cambiar puertas
+const cv=$('c');let drag=null;
+function pos(e){
+  const r=cv.getBoundingClientRect(),k=cv.width/r.width;
+  return [(e.clientX-r.left)*k,(e.clientY-r.top)*k];
+}
+const iconAt=([x,y])=>pois.find(p=>Math.hypot(30+p.x*40+20-x,30+p.y*40+20-y)<19);
+const doorAt=([x,y])=>doors.find(d=>Math.hypot(30+(d.x+.5+d.dx/2)*40-x,30+(d.y+.5+d.dy/2)*40-y)<17);
+cv.addEventListener('touchstart',e=>{if(iconAt(pos(e.touches[0])))e.preventDefault()},{passive:false});
+cv.onpointerdown=e=>{
+  const p=pos(e),icon=iconAt(p);
+  if(icon){drag=icon;cv.setPointerCapture(e.pointerId);cv.style.cursor='grabbing';return}
+};
+cv.onclick=e=>{
+  const p=pos(e);if(iconAt(p))return;
+  const d=doorAt(p);if(d){d.s={c:'o',o:'r',r:'c'}[d.s];render()}
+};
+cv.onpointermove=e=>{
+  if(!drag){cv.style.cursor=iconAt(pos(e))?'grab':doorAt(pos(e))?'pointer':'';return}
+  const [px,py]=pos(e),x=Math.floor((px-30)/40),y=Math.floor((py-30)/40);
+  if((x===drag.x&&y===drag.y)||!floor.has(x+','+y))return;
+  const other=pois.find(p=>p!==drag&&p.x===x&&p.y===y);
+  if(other){other.x=drag.x;other.y=drag.y}
+  drag.x=x;drag.y=y;draw();
+};
+// Tooltip: icono, puerta, sala o pasillo bajo el cursor (o el dedo)
+function describe(p){
+  const icon=iconAt(p);if(icon)return POI[icon.k][1];
+  const d=doorAt(p);if(d)return `Puerta ${DOOR[d.s]} de la sala ${d.room+1}`;
+  const x=Math.floor((p[0]-30)/40),y=Math.floor((p[1]-30)/40),i=floor.get(x+','+y);
+  if(i===undefined)return '';
+  return i<0?`Pasillo (${coord(x,y)})`:`Sala ${i+1}: ${TYPES[rooms[i].type][0]} (${coord(x,y)})`;
+}
+function tip(e){
+  const t=$('tip'),text=describe(pos(e));
+  t.textContent=text;t.hidden=!text;
+  if(!text)return;
+  t.style.left=Math.max(4,Math.min(e.clientX+14,innerWidth-t.offsetWidth-4))+'px';
+  t.style.top=(e.clientY+16+t.offsetHeight>innerHeight?e.clientY-t.offsetHeight-10:e.clientY+16)+'px';
+}
+['pointermove','pointerdown','click'].forEach(n=>cv.addEventListener(n,tip));
+cv.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse')$('tip').hidden=true});
+addEventListener('scroll',()=>$('tip').hidden=true);
+cv.onpointerup=cv.onpointercancel=()=>{if(drag){drag=null;cv.style.cursor='';render()}};
+$('save').onclick=async()=>{
+  const blob=await new Promise(r=>$('c').toBlob(r,'image/png'));
+  try{
+    const dl=window.claude&&window.claude.use?await window.claude.use('downloads'):null;
+    if(dl){await dl.save({filename:'mazmorra.png',data:blob});return}
+  }catch(e){$('msg').textContent='No se ha podido exportar la imagen.';return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='mazmorra.png';a.click();
+};
+generate();
+</script>
+</body>
+</html>
