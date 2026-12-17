@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cartógrafo de dados</title>
+<meta name="claude:search" content="Generador de mapas para juegos de rol. Se lanzan dados sobre una cuadrícula con coordenadas, los grupos forman islas y continentes con terrenos, se añaden poblaciones y lugares de interés y se exporta la imagen. Estilo de carta náutica.">
+<link href="https://fonts.googleapis.com/css2?family=Alegreya:wght@400;700&family=IM+Fell+English+SC&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#e6ebe8;--pan:#f8f9f5;--ink:#1f3038;--line:#aab8b4;--acc:#9b3d2e;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#131d21;--pan:#1c2a2f;--ink:#e3e9e4;--line:#3d5157;--acc:#e08a72}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#131d21;--pan:#1c2a2f;--ink:#e3e9e4;--line:#3d5157;--acc:#e08a72}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Alegreya,Georgia,serif}
+main{display:flex;flex-wrap:wrap;gap:16px;padding:16px;align-items:flex-start;max-width:1250px;margin:auto}
+h1{font-size:1.7rem;margin:0}h2{font-size:1.05rem;margin:14px 0 4px}
+aside{flex:1 1 280px;background:var(--pan);border:1px solid var(--line);padding:14px;border-radius:4px}
+#map{flex:3 1 480px;min-width:0}canvas#c{width:100%;height:auto;display:block;touch-action:manipulation;cursor:crosshair}
+nav{display:flex;gap:4px;flex-wrap:wrap;margin:8px 0}
+button{font:inherit;background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:4px;padding:5px 10px;cursor:pointer}
+button[aria-pressed=true],button.go{background:var(--acc);border-color:var(--acc);color:var(--pan)}
+button:disabled{opacity:.4;cursor:default}
+label{display:flex;justify-content:space-between;gap:8px;margin:5px 0;align-items:center}
+input[type=number],select{width:72px;font:inherit;background:var(--bg);color:var(--ink);border:1px solid var(--line)}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+#leg{display:grid;grid-template-columns:1fr 1fr;gap:3px 8px}#leg div{display:flex;gap:6px;align-items:center}
+#leg canvas{width:28px;height:28px;border-radius:50%;border:1px solid var(--line)}
+[hidden]{display:none!important}
+#top{display:flex;align-items:center;padding:.35em .9em;background:var(--pan);border-bottom:1px solid var(--line);font-size:.9em}
+#top a{color:var(--acc);font-weight:700;text-decoration:none;letter-spacing:.05em}
+#top a:hover{text-decoration:underline}
+body{min-height:100vh;background-image:repeating-conic-gradient(from 0deg at 0 0,transparent 0 11.1deg,color-mix(in srgb,var(--line) 30%,transparent) 11.1deg 11.25deg),radial-gradient(circle at 80% 10%,color-mix(in srgb,var(--acc) 14%,transparent),transparent 45%)}
+header{display:flex;gap:14px;align-items:center;justify-content:center;padding:18px 16px 0}
+header svg{width:64px;height:64px;flex:none}
+h1{font:400 clamp(1.8rem,5vw,3rem)/1.1 'IM Fell English SC',Georgia,serif}header p{margin:0;font-style:italic}
+#map,aside{background:var(--pan);border:3px double var(--acc);border-radius:4px;box-shadow:0 8px 24px #0003}
+#map{padding:10px}#st{text-align:center;font-style:italic;min-height:1.5em;padding-top:6px}
+h2{font:400 1.25rem 'IM Fell English SC',Georgia,serif;border-bottom:1px solid var(--line);text-align:center}
+h2::before,h2::after{content:' ✦ ';color:var(--acc)}
+</style></head><body><div id="top"><a href="https://alberaan.github.io/SoloJS/index.html" target="_blank" rel="noopener">SoloJS</a></div>
+<header><svg viewBox="0 0 64 64" aria-hidden="true" fill="none" stroke="currentColor"><circle cx="32" cy="32" r="22"/><circle cx="32" cy="32" r="26" stroke-dasharray="1 4"/><path d="M32 2l6 24 24 6-24 6-6 24-6-24-24-6 24-6z" fill="var(--pan)"/><path d="M32 2v30h30L38 38zM32 62V32H2l24-6z" fill="var(--acc)"/></svg>
+<div><h1>Cartógrafo de dados</h1><p>Lanza, traza y puebla mundos</p></div></header>
+<main>
+<div id="map"><canvas id="c" aria-label="Mapa"></canvas><div id="st" role="status"></div></div>
+<aside>
+<label>Tema del mapa<select id="th"></select></label>
+<nav id="nav"></nav>
+<section data-s="0">
+<label>Columnas<input type="number" id="cols" value="10" min="4" max="30"></label>
+<label>Filas<input type="number" id="rows" value="10" min="4" max="30"></label>
+<label>Número de dados<input type="number" id="nd" value="20" min="1" max="200"></label>
+<label>Caras<select id="sides"><option>4</option><option>6</option><option>8</option><option selected>10</option></select></label>
+<div class="row"><button class="go" id="roll">Lanzar dados</button><button id="re">Relanzar seleccionados</button></div>
+<small>Toca un dado para seleccionarlo o arrástralo para moverlo. En la fase Tierra también se pueden arrastrar, y en Lugares y Mapa se arrastran las poblaciones y los lugares.</small>
+</section>
+<section data-s="1" hidden>
+<label>Alcance de unión<input type="range" id="link" min="0.8" max="3.5" step="0.1" value="1.6"></label>
+<div class="row"><button id="coast">Cambiar costas</button></div>
+</section>
+<section data-s="2" hidden>
+<label>Poblaciones<input type="number" id="nt" value="6" min="0" max="60"></label>
+<small>Probabilidades (peso relativo)</small>
+<label>Aldea<input type="number" id="w0" value="60" min="0"></label>
+<label>Pueblo<input type="number" id="w1" value="30" min="0"></label>
+<label>Ciudad<input type="number" id="w2" value="10" min="0"></label>
+<label>Lugares de interés<input type="number" id="np" value="5" min="0" max="60"></label>
+<label>Mazmorra<input type="number" id="w3" value="34" min="0"></label>
+<label>Paisaje<input type="number" id="w4" value="33" min="0"></label>
+<label>Ruinas<input type="number" id="w5" value="33" min="0"></label>
+<div class="row"><button class="go" id="place">Colocar lugares</button></div>
+<div id="list"></div>
+</section>
+<section data-s="3" hidden>
+<label>Cuadrícula y coordenadas<input type="checkbox" id="grid" checked></label>
+<label>Números de los dados<input type="checkbox" id="nums"></label>
+<label>Leyenda en la imagen<input type="checkbox" id="legx" checked></label>
+<div class="row"><button class="go" id="exp">Exportar PNG</button></div>
+</section>
+<h2>Leyenda</h2><div id="leg"></div>
+</aside></main>
+<script>
+const $=id=>document.getElementById(id),c=$('c'),g=c.getContext('2d'),M=30;
+const NAMES=['Llanuras','Colinas','Montañas','Bosque','Pantano','Desierto','Jungla','Costa','Submarino','Aéreo','Aldea','Pueblo','Ciudad','Mazmorra','Paisaje','Ruinas'];
+const ICONS=[
+'M5 19q0-7-2-10M6 19q0-8 1-12M7 19q1-6 4-8M14 19v-9M17 19q0-6 3-9',
+'M2 18q5-10 10 0M10 16q5-11 12 2',
+'M2 20L9 5l7 15M13 14l3-6 6 12M6.500 11l2.500 2 2.500-2',
+'M7 3L2 15h10zM7 15v5M17 6l-5 11h10zM17 17v4',
+'M3 18h7M13 20h8M8 14V5M8 9L5 6M15 16V8M15 12l3-3',
+'M2 19q6-7 11 0q4-4 9-1M17 8a3 3 0 1 0 .1 0',
+'M12 21q1-8-1-13M11 8Q6 4 3 9M11 8Q10 2 5 3M11 8q2-6 8-5M11 8q6-3 10 3',
+'M2 9q3-4 6 0t6 0t6 0M3 16h3M9 19h3M15 16h3',
+'M3 12q6-8 13 0q-7 8-13 0M16 12l5-4v8zM7 11h.1',
+'M2 12q5-7 10 1q5-8 10-1M8 19h8',
+'M5 20v-8l7-6 7 6v8zM10 20v-5h4v5',
+'M2 20v-7l5-5 5 5v7zM12 20v-9l5-5 5 5v9zM6 20v-4h2v4',
+'M2 21V8h4v3h3V4l3-2 3 2v7h3V8h4v13zM10 21v-5h4v5',
+'M4 21V11a8 8 0 0 1 16 0v10zM9 21V11M15 21V11M4 15h16',
+'M2 20L10 8l4 6 3-4 5 10zM17 3a2.500 2.500 0 1 0 .1 0',
+'M3 21h18M5 21V6l2 2 2-3v16M15 21v-9l3 1 1 8'];
+const icons=ICONS.map(d=>new Path2D(d));
+const T=(n,paper,sea,land,coast,ink,token,poi,set)=>({n,paper,sea,land,coast,ink,token,poi,set:set&&set.split(' ')});
+const THEMES=[
+T('Carta náutica','#eef0e6','#a9c5c8','#d9d3ac','#2f4442','#1f3038','#fbfaf3','#7d2f23'),
+T('Pergamino','#ead9b0','#c9b98f','#efe0b6','#6b4423','#4a2e16','#fff3d4','#8b2e1a','🌾 ⛰️ 🏔️ 🌲 🐸 🌵 🌴 🐚 🐙 🦅 🛖 🏘️ 🏰 💀 🌅 🏛️'),
+T('Reino astral','#e4dced','#7f74a8','#d8d0b4','#3b2d63','#2a1f4a','#fbf7ff','#5a2d82','🌾 ⛰️ 🌋 🍄 🧪 🦂 🌿 🐚 🐙 🐉 🛖 🏘️ 🏰 🌀 🔮 🗿'),
+T('Escarcha','#f3f7fa','#5d87a8','#e8f1f5','#24485f','#163247','#ffffff','#4b3f72','❄️ 🗻 🏔️ 🌲 🧊 🌨️ 🦌 🦭 🐋 🦉 🛖 🏘️ 🏯 🕸️ 🌌 🪦'),
+T('Grimorio','#f4f1e8','#c4c2bc','#fdfcf7','#111111','#111111','#ffffff','#5c0f0f','⚘︎ ∩ ▲ ♣︎ ≋ ∴ ❦ ⚓︎ ≈ ☁︎ ⌂ ⌂⌂ ♜ ☠︎ ✦ Π')];
+let th=THEMES[0],drag=null;
+let cols=10,rows=10,dice=[],places=[],step=0,seed=1,cell,land=null;
+const rnd=(a=1)=>Math.random()*a;
+const coord=(x,y)=>{let n=Math.floor(x),s='';do{s=String.fromCharCode(65+n%26)+s;n=Math.floor(n/26)-1}while(n>=0);return s+(Math.floor(y)+1)};
+const die=()=>({x:.25+rnd(cols-.5),y:.25+rnd(rows-.5),v:1+Math.floor(rnd(+$('sides').value)),sel:false});
+function cellsOf(d){const s=new Set();for(const a of[-.3,.3])for(const b of[-.3,.3])s.add(coord(Math.min(cols-.01,Math.max(0,d.x+a)),Math.min(rows-.01,Math.max(0,d.y+b))));return[...s].join(', ')}
+function hash(x,y){const h=Math.sin(x*127.1+y*311.7+seed*74.7)*43758.5453;return h-Math.floor(h)}
+function noise(x,y){const i=Math.floor(x),j=Math.floor(y);let u=x-i,v=y-j;u*=u*(3-2*u);v*=v*(3-2*v);const a=hash(i,j),b=hash(i+1,j),d=hash(i,j+1),e=hash(i+1,j+1);return a+(b-a)*u+(d-a)*v+(a-b-d+e)*u*v}
+let edges=[];
+function field(x,y){let m=9;
+for(const d of dice)m=Math.min(m,Math.hypot(x-d.x,y-d.y)-.75);
+for(const[a,b]of edges){const dx=b.x-a.x,dy=b.y-a.y,t=Math.max(0,Math.min(1,((x-a.x)*dx+(y-a.y)*dy)/(dx*dx+dy*dy||1)));m=Math.min(m,Math.hypot(x-a.x-t*dx,y-a.y-t*dy)-.6)}
+return m+(noise(x*1.6,y*1.6)-.5)*.8+(noise(x*4.5,y*4.5)-.5)*.3}
+function makeLand(){edges=[];const L=+$('link').value;
+dice.forEach((a,i)=>dice.slice(i+1).forEach(b=>{if(Math.hypot(a.x-b.x,a.y-b.y)<L)edges.push([a,b])}));
+const w=cols*cell,h=rows*cell;land=document.createElement('canvas');land.width=w;land.height=h;
+const x2=land.getContext('2d'),img=x2.createImageData(w,h),f=new Uint8Array(w*h);
+for(let y=0;y<h;y++)for(let x=0;x<w;x++)f[y*w+x]=field(x/cell,y/cell)<0;
+for(let i=0;i<w*h;i++){if(!f[i])continue;const edge=!f[i-1]||!f[i+1]||!f[i-w]||!f[i+w]||!f[i-2]||!f[i+2]||!f[i-2*w]||!f[i+2*w];const n=parseInt((edge?th.coast:th.land).slice(1),16);img.data.set([n>>16,n>>8&255,n&255,255],i*4)}
+x2.putImageData(img,0,0)}
+function icon(ctx,i,x,y,s,color=th.ink){if(th.set){ctx.save();ctx.fillStyle=color;ctx.font=`${s*.8}px serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(th.set[i],x,y,s*1.1);ctx.restore();return}ctx.save();ctx.translate(x-s/2,y-s/2);ctx.scale(s/24,s/24);ctx.strokeStyle=color;ctx.lineWidth=1.8;ctx.lineJoin=ctx.lineCap='round';ctx.stroke(icons[i]);ctx.restore()}
+function text(t,x,y,size,color=th.ink){g.fillStyle=color;g.font=`700 ${size}px Alegreya,Georgia,serif`;g.textAlign='center';g.textBaseline='middle';g.fillText(t,x,y)}
+function draw(){
+const W=cols*cell,H=rows*cell,final=step==3,grid=!final||$('grid').checked;
+const leg=draw.leg&&$('legx').checked,LH=leg?Math.ceil(16/Math.max(2,Math.floor((W+2*M)/130)))*30+10:0;
+c.width=W+2*M;c.height=H+2*M+LH;
+g.fillStyle=th.paper;g.fillRect(0,0,c.width,c.height);
+g.fillStyle=th.sea;g.fillRect(M,M,W,H);
+if(step&&land)g.drawImage(land,M,M);
+g.strokeStyle=th.ink;g.lineWidth=2;g.strokeRect(M-4,M-4,W+8,H+8);
+if(grid){g.strokeStyle=th.ink+'55';g.lineWidth=1;g.beginPath();
+for(let i=0;i<=cols;i++){g.moveTo(M+i*cell,M);g.lineTo(M+i*cell,M+H)}
+for(let j=0;j<=rows;j++){g.moveTo(M,M+j*cell);g.lineTo(M+W,M+j*cell)}g.stroke();
+for(let i=0;i<cols;i++){const t=coord(i,0).slice(0,-1);text(t,M+(i+.5)*cell,M/2,13);
+for(let j=0;j<rows;j++)if(cell>36)text(coord(i,j),M+i*cell+13,M+j*cell+9,9,th.ink+'bb')}
+for(let j=0;j<rows;j++)text(j+1,M/2,M+(j+.5)*cell,13)}
+const s=Math.max(20,Math.min(46,cell*.6));
+for(const d of dice){const x=M+d.x*cell,y=M+d.y*cell;
+if(!step){g.beginPath();g.roundRect(x-s/2,y-s/2,s,s,s/5);g.fillStyle=d.sel?th.poi:th.token;g.fill();g.strokeStyle=th.ink;g.lineWidth=2;g.stroke();text(d.v,x,y+1,s*.6,d.sel?'#fff':th.ink)}
+else{icon(g,d.v-1,x,y,s);if(!final||$('nums').checked)text(d.v,x,y+s*.65,Math.max(10,s*.38))}}
+if(step>1)for(const p of places){const x=M+p.x*cell,y=M+p.y*cell,town=p.t<13;g.beginPath();g.arc(x,y,s*.5,0,7);g.fillStyle=town?th.token:th.poi;g.fill();g.strokeStyle=th.ink;g.lineWidth=1.5;g.stroke();icon(g,p.t,x,y,s*.75,town?th.ink:'#fff')}
+if(leg){const n=Math.max(2,Math.floor(c.width/130)),w=c.width/n;NAMES.forEach((t,i)=>{const x=(i%n)*w+22,y=H+2*M+Math.floor(i/n)*30+12;icon(g,i,x,y,22);g.textAlign='left';g.textBaseline='middle';g.fillStyle=th.ink;g.font='13px Alegreya,Georgia,serif';g.fillText((i<10?(i+1)+'. ':'')+t,x+16,y)})}}
+function pick(a){const w=a.map(i=>Math.max(0,+$('w'+i).value||0));let r=rnd(w.reduce((x,y)=>x+y,0));const k=w.findIndex(v=>(r-=v)<0);return k<0?null:a[k]}
+function placeAll(){places=[];let miss=0;
+for(const[n,types]of[[+$('nt').value,[0,1,2]],[+$('np').value,[3,4,5]]])for(let k=0;k<Math.min(n,60);k++){const t=pick(types);if(t===null){say('Pon al menos un peso mayor que cero.');break}
+let ok=false;for(let tries=0;tries<600&&!ok;tries++){const x=rnd(cols),y=rnd(rows),min=tries<300?.8:.55;
+if(field(x,y)<-.15&&[...dice,...places].every(o=>Math.hypot(o.x-x,o.y-y)>min)){places.push({x,y,t:10+t});ok=true}}if(!ok)miss++}
+listPlaces();
+say(miss?`No cabían ${miss} lugares: amplía la cuadrícula o la unión.`:'Lugares colocados.')}
+const say=t=>$('st').textContent=t;
+const listPlaces=()=>$('list').textContent=places.map(p=>NAMES[p.t]+' en '+coord(p.x,p.y)).join(' · ');
+function legend(){$('leg').textContent='';NAMES.forEach((t,i)=>{const d=document.createElement('div'),k=document.createElement('canvas');k.width=k.height=56;k.style.background=th.land;icon(k.getContext('2d'),i,28,28,42);d.append(k,(i<10?(i+1)+'. ':'')+t);$('leg').append(d)})}
+function setup(){const clamp=(id,a,b)=>$(id).value=Math.max(a,Math.min(b,Math.round(+$(id).value)||a));
+cols=clamp('cols',4,30);rows=clamp('rows',4,30);cell=Math.floor(800/Math.max(cols,rows));dice=[];places=[];land=null;$('list').textContent='';go(0)}
+function go(n){if(n&&!dice.length)return say('Primero lanza los dados.');
+if(n&&!land)makeLand();step=n;
+if(n>1&&!places.length)placeAll();
+document.querySelectorAll('[data-s]').forEach(e=>e.hidden=+e.dataset.s!==n);
+[...$('nav').children].forEach((b,i)=>b.setAttribute('aria-pressed',i===n));draw()}
+function changed(){land=null;places=[];$('list').textContent=''}
+['1. Dados','2. Tierra','3. Lugares','4. Mapa'].forEach((t,i)=>{const b=document.createElement('button');b.textContent=t;b.onclick=()=>go(i);$('nav').append(b)});
+THEMES.forEach((t,i)=>$('th').add(new Option(t.n,i)));
+$('th').onchange=()=>{th=THEMES[$('th').value];land=null;if(step)makeLand();legend();draw()};
+legend();
+$('cols').onchange=$('rows').onchange=$('sides').onchange=setup;
+$('roll').onclick=()=>{const n=Math.max(1,Math.min(200,+$('nd').value||20));dice=Array.from({length:n},die);changed();say(n+' dados lanzados.');draw()};
+$('re').onclick=()=>{const n=dice.filter(d=>d.sel).length;if(!n)return say('Selecciona algún dado primero.');dice=dice.map(d=>d.sel?die():d);changed();say(n+' dados relanzados.');draw()};
+$('link').oninput=$('coast').onclick=e=>{if(e.target.id=='coast')seed++;places=[];$('list').textContent='';makeLand();draw()};
+$('place').onclick=()=>{placeAll();draw()};
+$('grid').onchange=$('nums').onchange=$('legx').onchange=draw;
+function at(e){const r=c.getBoundingClientRect(),k=c.width/r.width;return[((e.clientX-r.left)*k-M)/cell,((e.clientY-r.top)*k-M)/cell]}
+const hit=e=>{const[x,y]=at(e);return[...(step<2?dice:places)].reverse().find(o=>Math.abs(o.x-x)<.4&&Math.abs(o.y-y)<.4)};
+const tell=o=>say(o.v?`Dado ${o.v} en ${cellsOf(o)}`:`${NAMES[o.t]} en ${coord(o.x,o.y)}`);
+c.addEventListener('touchstart',e=>{if(hit(e.touches[0]))e.preventDefault()},{passive:false});
+c.onpointerdown=e=>{const o=hit(e);if(!o)return;const[x,y]=at(e);drag={o,x,y,dx:o.x-x,dy:o.y-y,moved:false};c.setPointerCapture(e.pointerId)};
+c.onpointermove=e=>{const[x,y]=at(e);if(drag){if(Math.hypot(x-drag.x,y-drag.y)>.1)drag.moved=true;if(drag.moved){drag.o.x=Math.max(.1,Math.min(cols-.1,x+drag.dx));drag.o.y=Math.max(.1,Math.min(rows-.1,y+drag.dy));tell(drag.o);draw()}}else if(x>=0&&y>=0&&x<cols&&y<rows){const o=hit(e);o?tell(o):say('Casilla '+coord(x,y))}};
+c.onpointerup=c.onpointercancel=e=>{if(!drag)return;const{o,moved}=drag;drag=null;if(!moved&&!step&&e.type=='pointerup')o.sel=!o.sel;if(moved){if(o.v){land=null;if(step)makeLand()}else listPlaces()}tell(o);draw()};
+const dl=window.claude&&window.claude.use?window.claude.use('downloads'):null;
+$('exp').onclick=async()=>{draw.leg=true;draw();const url=c.toDataURL('image/png');const blob=new Promise(r=>c.toBlob(r));draw.leg=false;draw();
+try{const d=await dl;if(d)await d.save({filename:'mapa.png',data:await blob});else{const a=document.createElement('a');a.href=url;a.download='mapa.png';a.click()}say('Imagen exportada.')}catch(e){say('No se ha guardado la imagen. Vuelve a pulsar Exportar.')}};
+setup();$('roll').click();
+document.fonts.ready.then(draw);
+</script></body></html>
